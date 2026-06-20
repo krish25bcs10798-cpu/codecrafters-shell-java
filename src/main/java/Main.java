@@ -431,8 +431,5 @@ public class Main {
 
         scanner.close();
     }
-}"""
+}
 
-open_braces = code.count('{')
-close_braces = code.count('}')
-print(f"Open: {open_braces}, Close: {close_braces}")
