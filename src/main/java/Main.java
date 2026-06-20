@@ -1,4 +1,4 @@
-code = """import java.io.File;
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -13,17 +13,23 @@ public class Main {
     private static int nextJobNumber = 1;
 
     private static String findExecutable(String command) {
-        String pathEnv = System.getenv("PATH");
+        // Handle absolute or relative paths directly
+        if (command.startsWith("/") || command.contains("/")) {
+            File file = command.startsWith("/") ? new File(command) : new File(currentDirectory, command);
+            if (file.exists() && file.isFile() && file.canExecute()) {
+                return file.getAbsolutePath();
+            }
+            return null;
+        }
 
+        String pathEnv = System.getenv("PATH");
         if (pathEnv == null) {
             return null;
         }
 
         String[] paths = pathEnv.split(File.pathSeparator);
-
         for (String dir : paths) {
             File file = new File(dir, command);
-
             if (file.exists() && file.isFile() && file.canExecute()) {
                 return file.getAbsolutePath();
             }
@@ -69,11 +75,18 @@ public class Main {
                 continue;
             }
 
+            // Treat '&' as a distinct token even if there's no space around it
+            if (c == '&' && !inSingleQuote && !inDoubleQuote) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add("&");
+                continue;
+            }
+
             if (c == '>' && !inSingleQuote && !inDoubleQuote) {
-
-                boolean append =
-                        (i + 1 < input.length() && input.charAt(i + 1) == '>');
-
+                boolean append = (i + 1 < input.length() && input.charAt(i + 1) == '>');
                 if (append) {
                     i++;
                 }
@@ -82,26 +95,20 @@ public class Main {
 
                 if (current.length() > 0) {
                     String prefix = current.toString();
-
                     if (prefix.equals("1") || prefix.equals("2")) {
                         tokens.add(prefix + operator);
                     } else {
                         tokens.add(prefix);
                         tokens.add(operator);
                     }
-
                     current.setLength(0);
                 } else {
                     tokens.add(operator);
                 }
-
                 continue;
             }
 
-            if (Character.isWhitespace(c)
-                    && !inSingleQuote
-                    && !inDoubleQuote) {
-
+            if (Character.isWhitespace(c) && !inSingleQuote && !inDoubleQuote) {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
                     current.setLength(0);
@@ -136,6 +143,7 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
+            System.out.flush(); // CRITICAL: Ensure the prompt is immediately visible to the tester
 
             if (!scanner.hasNextLine()) {
                 break;
@@ -150,7 +158,6 @@ public class Main {
 
             String stdoutFile = null;
             String stderrFile = null;
-
             boolean appendStdout = false;
             boolean appendStderr = false;
 
@@ -159,35 +166,23 @@ public class Main {
             for (int i = 0; i < parts.size(); i++) {
                 String token = parts.get(i);
 
-                if ((token.equals(">") || token.equals("1>"))
-                        && i + 1 < parts.size()) {
-
+                if ((token.equals(">") || token.equals("1>")) && i + 1 < parts.size()) {
                     stdoutFile = parts.get(i + 1);
                     appendStdout = false;
                     i++;
-
-                } else if ((token.equals(">>") || token.equals("1>>"))
-                        && i + 1 < parts.size()) {
-
+                } else if ((token.equals(">>") || token.equals("1>>")) && i + 1 < parts.size()) {
                     stdoutFile = parts.get(i + 1);
                     appendStderr = false; 
                     appendStdout = true;
                     i++;
-
-                } else if (token.equals("2>")
-                        && i + 1 < parts.size()) {
-
+                } else if (token.equals("2>") && i + 1 < parts.size()) {
                     stderrFile = parts.get(i + 1);
                     appendStderr = false;
                     i++;
-
-                } else if (token.equals("2>>")
-                        && i + 1 < parts.size()) {
-
+                } else if (token.equals("2>>") && i + 1 < parts.size()) {
                     stderrFile = parts.get(i + 1);
                     appendStderr = true;
                     i++;
-
                 } else {
                     commandParts.add(token);
                 }
@@ -197,7 +192,7 @@ public class Main {
                 continue;
             }
 
-            // 1. Check if the command should run in the background
+            // Check if the command should run in the background
             boolean isBackground = false;
             if (commandParts.get(commandParts.size() - 1).equals("&")) {
                 isBackground = true;
@@ -217,219 +212,3 @@ public class Main {
             if (commandName.equals("jobs")) {
                 if (stdoutFile != null) {
                     if (appendStdout) {
-                        appendToFile(stdoutFile, "");
-                    } else {
-                        writeToFile(stdoutFile, "");
-                    }
-                }
-                if (stderrFile != null) {
-                    if (appendStderr) {
-                        appendToFile(stderrFile, "");
-                    } else {
-                        writeToFile(stderrFile, "");
-                    }
-                }
-                continue;
-            }
-
-            if (commandName.equals("pwd")) {
-                String result = currentDirectory + System.lineSeparator();
-
-                if (stdoutFile != null) {
-                    if (appendStdout) {
-                        appendToFile(stdoutFile, result);
-                    } else {
-                        writeToFile(stdoutFile, result);
-                    }
-                } else {
-                    System.out.print(result);
-                }
-
-                if (stderrFile != null) {
-                    if (appendStderr) {
-                        appendToFile(stderrFile, "");
-                    } else {
-                        writeToFile(stderrFile, "");
-                    }
-                }
-
-                continue;
-            }
-
-            if (commandName.equals("cd")) {
-                if (commandParts.size() < 2) {
-                    continue;
-                }
-
-                String path = commandParts.get(1);
-                File dir;
-
-                if (path.equals("~")) {
-                    dir = new File(System.getenv("HOME"));
-                } else if (path.startsWith("/")) {
-                    dir = new File(path);
-                } else {
-                    dir = new File(currentDirectory, path);
-                }
-
-                if (dir.exists() && dir.isDirectory()) {
-                    currentDirectory = dir.getCanonicalPath();
-                } else {
-                    String error = "cd: " + path
-                            + ": No such file or directory"
-                            + System.lineSeparator();
-
-                    if (stderrFile != null) {
-                        if (appendStderr) {
-                            appendToFile(stderrFile, error);
-                        } else {
-                            writeToFile(stderrFile, error);
-                        }
-                    } else {
-                        System.err.print(error);
-                    }
-                }
-
-                continue;
-            }
-
-            if (commandName.equals("echo")) {
-                StringBuilder output = new StringBuilder();
-
-                for (int i = 1; i < commandParts.size(); i++) {
-                    if (i > 1) {
-                        output.append(" ");
-                    }
-                    output.append(commandParts.get(i));
-                }
-
-                output.append(System.lineSeparator());
-
-                if (stdoutFile != null) {
-                    if (appendStdout) {
-                        appendToFile(stdoutFile, output.toString());
-                    } else {
-                        writeToFile(stdoutFile, output.toString());
-                    }
-                } else {
-                    System.out.print(output);
-                }
-
-                if (stderrFile != null) {
-                    if (appendStderr) {
-                        appendToFile(stderrFile, "");
-                    } else {
-                        writeToFile(stderrFile, "");
-                    }
-                }
-
-                continue;
-            }
-
-            if (commandName.equals("type")) {
-                if (commandParts.size() < 2) {
-                    continue;
-                }
-
-                String command = commandParts.get(1);
-                String result;
-
-                if (isBuiltin(command)) {
-                    result = command + " is a shell builtin";
-                } else {
-                    String executable = findExecutable(command);
-
-                    if (executable != null) {
-                        result = command + " is " + executable;
-                    } else {
-                        result = command + ": not found";
-                    }
-                }
-
-                result += System.lineSeparator();
-
-                if (stdoutFile != null) {
-                    if (appendStdout) {
-                        appendToFile(stdoutFile, result);
-                    } else {
-                        writeToFile(stdoutFile, result);
-                    }
-                } else {
-                    System.out.print(result);
-                }
-
-                if (stderrFile != null) {
-                    if (appendStderr) {
-                        appendToFile(stderrFile, "");
-                    } else {
-                        writeToFile(stderrFile, "");
-                    }
-                }
-
-                continue;
-            }
-
-            String executable = findExecutable(commandName);
-
-            if (executable != null) {
-                ProcessBuilder pb = new ProcessBuilder(commandParts);
-                pb.directory(new File(currentDirectory));
-
-                if (stdoutFile != null) {
-                    if (appendStdout) {
-                        pb.redirectOutput(
-                                ProcessBuilder.Redirect.appendTo(
-                                        new File(stdoutFile)
-                                )
-                        );
-                    } else {
-                        pb.redirectOutput(new File(stdoutFile));
-                    }
-                } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                }
-
-                if (stderrFile != null) {
-                    if (appendStderr) {
-                        pb.redirectError(
-                                ProcessBuilder.Redirect.appendTo(
-                                        new File(stderrFile)
-                                )
-                        );
-                    } else {
-                        pb.redirectError(new File(stderrFile));
-                    }
-                } else {
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                }
-
-                Process process = pb.start();
-                
-                // 2. Conditionally handle execution behavior
-                if (isBackground) {
-                    System.out.println("[" + nextJobNumber++ + "] " + process.pid());
-                } else {
-                    process.waitFor();
-                }
-
-            } else {
-                String error = commandName
-                        + ": command not found"
-                        + System.lineSeparator();
-
-                if (stderrFile != null) {
-                    if (appendStderr) {
-                        appendToFile(stderrFile, error);
-                    } else {
-                        writeToFile(stderrFile, error);
-                    }
-                } else {
-                    System.err.print(error);
-                }
-            }
-        }
-
-        scanner.close();
-    }
-}
-
