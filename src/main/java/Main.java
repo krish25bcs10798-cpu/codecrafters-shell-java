@@ -1,42 +1,92 @@
-private static List<String> parseCommand(String input) {
-    List<String> tokens = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Scanner;
 
-    boolean inSingleQuote = false;
-    boolean inDoubleQuote = false;
+public class Main {
 
-    for (int i = 0; i < input.length(); i++) {
-        char c = input.charAt(i);
+    private static String findExecutable(String command) {
+        String pathEnv = System.getenv("PATH");
 
-        // Backslash escaping outside single quotes
-        if (c == '\\' && !inSingleQuote) {
-            if (i + 1 < input.length()) {
-                current.append(input.charAt(i + 1));
-                i++;
-            }
-            continue;
+        if (pathEnv == null) {
+            return null;
         }
 
-        if (c == '\'' && !inDoubleQuote) {
-            inSingleQuote = !inSingleQuote;
-        } else if (c == '"' && !inSingleQuote) {
-            inDoubleQuote = !inDoubleQuote;
-        } else if (Character.isWhitespace(c)
-                && !inSingleQuote
-                && !inDoubleQuote) {
+        String[] paths = pathEnv.split(File.pathSeparator);
 
-            if (current.length() > 0) {
-                tokens.add(current.toString());
-                current.setLength(0);
+        for (String dir : paths) {
+            File file = new File(dir, command);
+
+            if (file.exists() && file.isFile() && file.canExecute()) {
+                return file.getAbsolutePath();
             }
-        } else {
-            current.append(c);
         }
+
+        return null;
     }
 
-    if (current.length() > 0) {
-        tokens.add(current.toString());
+    private static boolean isBuiltin(String command) {
+        return command.equals("echo")
+                || command.equals("exit")
+                || command.equals("type");
     }
 
-    return tokens;
+    public static void main(String[] args) throws Exception {
+        Scanner scanner = new Scanner(System.in);
+
+        while (true) {
+            System.out.print("$ ");
+
+            String input = scanner.nextLine();
+
+            if (input.equals("exit")) {
+                break;
+            }
+
+            if (input.startsWith("echo ")) {
+                System.out.println(input.substring(5));
+                continue;
+            }
+
+            if (input.startsWith("type ")) {
+                String command = input.substring(5);
+
+                if (isBuiltin(command)) {
+                    System.out.println(command + " is a shell builtin");
+                } else {
+                    String executable = findExecutable(command);
+
+                    if (executable != null) {
+                        System.out.println(command + " is " + executable);
+                    } else {
+                        System.out.println(command + ": not found");
+                    }
+                }
+
+                continue;
+            }
+
+            String[] parts = input.split(" ");
+            String commandName = parts[0];
+
+            String executable = findExecutable(commandName);
+
+            if (executable != null) {
+                List<String> command = new ArrayList<>();
+                command.add(commandName);
+                command.addAll(Arrays.asList(parts).subList(1, parts.length));
+
+                Process process = new ProcessBuilder(command)
+                        .inheritIO()
+                        .start();
+
+                process.waitFor();
+            } else {
+                System.out.println(commandName + ": command not found");
+            }
+        }
+
+        scanner.close();
+    }
 }
