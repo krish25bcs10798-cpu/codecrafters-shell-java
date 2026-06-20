@@ -5,6 +5,8 @@ import java.util.Scanner;
 
 public class Main {
 
+    private static String currentDirectory = System.getProperty("user.dir");
+
     private static String findExecutable(String command) {
         String pathEnv = System.getenv("PATH");
 
@@ -28,57 +30,59 @@ public class Main {
     private static boolean isBuiltin(String command) {
         return command.equals("echo")
                 || command.equals("exit")
-                || command.equals("type");
+                || command.equals("type")
+                || command.equals("pwd")
+                || command.equals("cd");
     }
 
-private static List<String> parseCommand(String input) {
-    List<String> tokens = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
+    private static List<String> parseCommand(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
 
-    boolean inSingleQuote = false;
-    boolean inDoubleQuote = false;
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
 
-    for (int i = 0; i < input.length(); i++) {
-        char c = input.charAt(i);
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
 
-        // backslash escaping outside single quotes
-        if (c == '\\' && !inSingleQuote) {
-            if (i + 1 < input.length()) {
-                current.append(input.charAt(i + 1));
-                i++;
+            // backslash escaping outside single quotes
+            if (c == '\\' && !inSingleQuote) {
+                if (i + 1 < input.length()) {
+                    current.append(input.charAt(i + 1));
+                    i++;
+                }
+                continue;
             }
-            continue;
-        }
 
-        if (c == '\'' && !inDoubleQuote) {
-            inSingleQuote = !inSingleQuote;
-            continue;
-        }
-
-        if (c == '"' && !inSingleQuote) {
-            inDoubleQuote = !inDoubleQuote;
-            continue;
-        }
-
-        if (Character.isWhitespace(c)
-                && !inSingleQuote
-                && !inDoubleQuote) {
-
-            if (current.length() > 0) {
-                tokens.add(current.toString());
-                current.setLength(0);
+            if (c == '\'' && !inDoubleQuote) {
+                inSingleQuote = !inSingleQuote;
+                continue;
             }
-        } else {
-            current.append(c);
+
+            if (c == '"' && !inSingleQuote) {
+                inDoubleQuote = !inDoubleQuote;
+                continue;
+            }
+
+            if (Character.isWhitespace(c)
+                    && !inSingleQuote
+                    && !inDoubleQuote) {
+
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
+            }
         }
-    }
 
-    if (current.length() > 0) {
-        tokens.add(current.toString());
-    }
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
 
-    return tokens;
-}
+        return tokens;
+    }
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -96,10 +100,44 @@ private static List<String> parseCommand(String input) {
 
             String commandName = parts.get(0);
 
+            // exit
             if (commandName.equals("exit")) {
                 break;
             }
 
+            // pwd
+            if (commandName.equals("pwd")) {
+                System.out.println(currentDirectory);
+                continue;
+            }
+
+            // cd
+            if (commandName.equals("cd")) {
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String path = parts.get(1);
+                File dir;
+
+                if (path.equals("~")) {
+                    dir = new File(System.getenv("HOME"));
+                } else if (path.startsWith("/")) {
+                    dir = new File(path);
+                } else {
+                    dir = new File(currentDirectory, path);
+                }
+
+                if (dir.exists() && dir.isDirectory()) {
+                    currentDirectory = dir.getCanonicalPath();
+                } else {
+                    System.out.println("cd: " + path + ": No such file or directory");
+                }
+
+                continue;
+            }
+
+            // echo
             if (commandName.equals("echo")) {
                 for (int i = 1; i < parts.size(); i++) {
                     if (i > 1) {
@@ -111,6 +149,7 @@ private static List<String> parseCommand(String input) {
                 continue;
             }
 
+            // type
             if (commandName.equals("type")) {
                 if (parts.size() < 2) {
                     continue;
@@ -133,10 +172,12 @@ private static List<String> parseCommand(String input) {
                 continue;
             }
 
+            // external commands
             String executable = findExecutable(commandName);
 
             if (executable != null) {
                 Process process = new ProcessBuilder(parts)
+                        .directory(new File(currentDirectory))
                         .inheritIO()
                         .start();
 
