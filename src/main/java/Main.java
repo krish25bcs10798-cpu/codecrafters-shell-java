@@ -143,7 +143,7 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
-            System.out.flush(); // Ensure prompt shows up immediately
+            System.out.flush(); 
 
             if (!scanner.hasNextLine()) {
                 break;
@@ -355,7 +355,6 @@ public class Main {
             String executable = findExecutable(commandName);
 
             if (executable != null) {
-                commandParts.set(0, executable);
                 ProcessBuilder pb = new ProcessBuilder(commandParts);
                 pb.directory(new File(currentDirectory));
 
