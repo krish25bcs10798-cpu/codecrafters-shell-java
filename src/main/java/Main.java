@@ -143,7 +143,7 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
-            System.out.flush(); // CRITICAL: Ensure the prompt is immediately visible to the tester
+            System.out.flush(); // Ensure prompt shows up immediately
 
             if (!scanner.hasNextLine()) {
                 break;
@@ -212,3 +212,115 @@ public class Main {
             if (commandName.equals("jobs")) {
                 if (stdoutFile != null) {
                     if (appendStdout) {
+                        appendToFile(stdoutFile, "");
+                    } else {
+                        writeToFile(stdoutFile, "");
+                    }
+                }
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+                continue;
+            }
+
+            if (commandName.equals("pwd")) {
+                String result = currentDirectory + System.lineSeparator();
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, result);
+                    } else {
+                        writeToFile(stdoutFile, result);
+                    }
+                } else {
+                    System.out.print(result);
+                }
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+                continue;
+            }
+
+            if (commandName.equals("cd")) {
+                if (commandParts.size() < 2) {
+                    continue;
+                }
+
+                String path = commandParts.get(1);
+                File dir;
+
+                if (path.equals("~")) {
+                    dir = new File(System.getenv("HOME"));
+                } else if (path.startsWith("/")) {
+                    dir = new File(path);
+                } else {
+                    dir = new File(currentDirectory, path);
+                }
+
+                if (dir.exists() && dir.isDirectory()) {
+                    currentDirectory = dir.getCanonicalPath();
+                } else {
+                    String error = "cd: " + path + ": No such file or directory" + System.lineSeparator();
+                    if (stderrFile != null) {
+                        if (appendStderr) {
+                            appendToFile(stderrFile, error);
+                        } else {
+                            writeToFile(stderrFile, error);
+                        }
+                    } else {
+                        System.err.print(error);
+                    }
+                }
+                continue;
+            }
+
+            if (commandName.equals("echo")) {
+                StringBuilder output = new StringBuilder();
+                for (int i = 1; i < commandParts.size(); i++) {
+                    if (i > 1) {
+                        output.append(" ");
+                    }
+                    output.append(commandParts.get(i));
+                }
+                output.append(System.lineSeparator());
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, output.toString());
+                    } else {
+                        writeToFile(stdoutFile, output.toString());
+                    }
+                } else {
+                    System.out.print(output);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+                continue;
+            }
+
+            if (commandName.equals("type")) {
+                if (commandParts.size() < 2) {
+                    continue;
+                }
+
+                String command = commandParts.get(1);
+                String result;
+
+                if (isBuiltin(command)) {
+                    result = command + " is a shell builtin";
+                } else {
+                    String exePath = findExecutable(command);
+                    if (exePath != null)
