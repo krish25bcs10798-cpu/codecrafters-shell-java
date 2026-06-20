@@ -8,6 +8,11 @@ public class Main {
 
     private static String findExecutable(String command) {
         String pathEnv = System.getenv("PATH");
+
+        if (pathEnv == null) {
+            return null;
+        }
+
         String[] paths = pathEnv.split(File.pathSeparator);
 
         for (String dir : paths) {
@@ -17,7 +22,14 @@ public class Main {
                 return file.getAbsolutePath();
             }
         }
+
         return null;
+    }
+
+    private static boolean isBuiltin(String command) {
+        return command.equals("echo")
+                || command.equals("exit")
+                || command.equals("type");
     }
 
     public static void main(String[] args) throws Exception {
@@ -25,18 +37,22 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
+
             String input = scanner.nextLine();
 
             if (input.equals("exit")) {
                 break;
-            } else if (input.startsWith("echo ")) {
+            }
+
+            if (input.startsWith("echo ")) {
                 System.out.println(input.substring(5));
-            } else if (input.startsWith("type ")) {
+                continue;
+            }
+
+            if (input.startsWith("type ")) {
                 String command = input.substring(5);
 
-                if (command.equals("echo") ||
-                    command.equals("exit") ||
-                    command.equals("type")) {
+                if (isBuiltin(command)) {
                     System.out.println(command + " is a shell builtin");
                 } else {
                     String executable = findExecutable(command);
@@ -47,24 +63,30 @@ public class Main {
                         System.out.println(command + ": not found");
                     }
                 }
+
+                continue;
+            }
+
+            String[] parts = input.split(" ");
+            String commandName = parts[0];
+
+            String executable = findExecutable(commandName);
+
+            if (executable != null) {
+                List<String> command = new ArrayList<>();
+                command.add(executable);
+                command.addAll(Arrays.asList(parts).subList(1, parts.length));
+
+                Process process = new ProcessBuilder(command)
+                        .inheritIO()
+                        .start();
+
+                process.waitFor();
             } else {
-                String[] parts = input.split(" ");
-                String executable = findExecutable(parts[0]);
-
-                if (executable != null) {
-                    List<String> command = new ArrayList<>();
-                    command.add(executable);
-                    command.addAll(Arrays.asList(parts).subList(1, parts.length));
-
-                    Process process = new ProcessBuilder(command)
-                            .inheritIO()
-                            .start();
-
-                    process.waitFor();
-                } else {
-                    System.out.println(parts[0] + ": command not found");
-                }
+                System.out.println(commandName + ": command not found");
             }
         }
+
+        scanner.close();
     }
 }
