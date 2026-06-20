@@ -70,11 +70,15 @@ public class Main {
             String[] parts = input.split(" ");
             String commandName = parts[0];
 
+            // Only used to check whether the command exists/is executable in PATH.
             String executable = findExecutable(commandName);
 
             if (executable != null) {
                 List<String> command = new ArrayList<>();
-                command.add(executable);
+                // Use the typed command name (not the resolved path) so argv[0]
+                // matches what the tester expects. ProcessBuilder will still
+                // resolve and run the correct binary via the OS's PATH lookup.
+                command.add(commandName);
                 command.addAll(Arrays.asList(parts).subList(1, parts.length));
 
                 Process process = new ProcessBuilder(command)
