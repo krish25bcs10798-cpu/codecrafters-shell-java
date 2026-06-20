@@ -31,42 +31,54 @@ public class Main {
                 || command.equals("type");
     }
 
-    private static List<String> parseCommand(String input) {
-        List<String> tokens = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
+private static List<String> parseCommand(String input) {
+    List<String> tokens = new ArrayList<>();
+    StringBuilder current = new StringBuilder();
 
-        boolean escaped = false;
+    boolean inSingleQuote = false;
+    boolean inDoubleQuote = false;
 
-        for (int i = 0; i < input.length(); i++) {
-            char c = input.charAt(i);
+    for (int i = 0; i < input.length(); i++) {
+        char c = input.charAt(i);
 
-            if (escaped) {
-                current.append(c);
-                escaped = false;
-                continue;
+        // backslash escaping outside single quotes
+        if (c == '\\' && !inSingleQuote) {
+            if (i + 1 < input.length()) {
+                current.append(input.charAt(i + 1));
+                i++;
             }
-
-            if (c == '\\') {
-                escaped = true;
-                continue;
-            }
-
-            if (Character.isWhitespace(c)) {
-                if (current.length() > 0) {
-                    tokens.add(current.toString());
-                    current.setLength(0);
-                }
-            } else {
-                current.append(c);
-            }
+            continue;
         }
 
-        if (current.length() > 0) {
-            tokens.add(current.toString());
+        if (c == '\'' && !inDoubleQuote) {
+            inSingleQuote = !inSingleQuote;
+            continue;
         }
 
-        return tokens;
+        if (c == '"' && !inSingleQuote) {
+            inDoubleQuote = !inDoubleQuote;
+            continue;
+        }
+
+        if (Character.isWhitespace(c)
+                && !inSingleQuote
+                && !inDoubleQuote) {
+
+            if (current.length() > 0) {
+                tokens.add(current.toString());
+                current.setLength(0);
+            }
+        } else {
+            current.append(c);
+        }
     }
+
+    if (current.length() > 0) {
+        tokens.add(current.toString());
+    }
+
+    return tokens;
+}
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
