@@ -1,4 +1,6 @@
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -63,6 +65,22 @@ public class Main {
                 continue;
             }
 
+            if (c == '>' && !inSingleQuote && !inDoubleQuote) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+
+                if (!tokens.isEmpty()
+                        && tokens.get(tokens.size() - 1).equals("1")) {
+                    tokens.set(tokens.size() - 1, "1>");
+                } else {
+                    tokens.add(">");
+                }
+
+                continue;
+            }
+
             if (Character.isWhitespace(c)
                     && !inSingleQuote
                     && !inDoubleQuote) {
@@ -83,6 +101,10 @@ public class Main {
         return tokens;
     }
 
+    private static void writeToFile(String fileName, String content) throws Exception {
+        Files.writeString(Path.of(fileName), content);
+    }
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -90,30 +112,63 @@ public class Main {
             System.out.print("$ ");
 
             String input = scanner.nextLine();
-
             List<String> parts = parseCommand(input);
 
             if (parts.isEmpty()) {
                 continue;
             }
 
-            String commandName = parts.get(0);
+            String outputFile = null;
+            int redirectIndex = -1;
 
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+                    redirectIndex = i;
+                    if (i + 1 < parts.size()) {
+                        outputFile = parts.get(i + 1);
+                    }
+                    break;
+                }
+            }
+
+            List<String> commandParts;
+            if (redirectIndex != -1) {
+                commandParts = new ArrayList<>(parts.subList(0, redirectIndex));
+            } else {
+                commandParts = new ArrayList<>(parts);
+            }
+
+            if (commandParts.isEmpty()) {
+                continue;
+            }
+
+            String commandName = commandParts.get(0);
+
+            // exit
             if (commandName.equals("exit")) {
                 break;
             }
 
+            // pwd
             if (commandName.equals("pwd")) {
-                System.out.println(currentDirectory);
+                String result = currentDirectory + System.lineSeparator();
+
+                if (outputFile != null) {
+                    writeToFile(outputFile, result);
+                } else {
+                    System.out.print(result);
+                }
+
                 continue;
             }
 
+            // cd
             if (commandName.equals("cd")) {
-                if (parts.size() < 2) {
+                if (commandParts.size() < 2) {
                     continue;
                 }
 
-                String path = parts.get(1);
+                String path = commandParts.get(1);
                 File dir;
 
                 if (path.equals("~")) {
@@ -133,47 +188,75 @@ public class Main {
                 continue;
             }
 
+            // echo
             if (commandName.equals("echo")) {
-                for (int i = 1; i < parts.size(); i++) {
+                StringBuilder output = new StringBuilder();
+
+                for (int i = 1; i < commandParts.size(); i++) {
                     if (i > 1) {
-                        System.out.print(" ");
+                        output.append(" ");
                     }
-                    System.out.print(parts.get(i));
+                    output.append(commandParts.get(i));
                 }
-                System.out.println();
+
+                output.append(System.lineSeparator());
+
+                if (outputFile != null) {
+                    writeToFile(outputFile, output.toString());
+                } else {
+                    System.out.print(output);
+                }
+
                 continue;
             }
 
+            // type
             if (commandName.equals("type")) {
-                if (parts.size() < 2) {
+                if (commandParts.size() < 2) {
                     continue;
                 }
 
-                String command = parts.get(1);
+                String command = commandParts.get(1);
+                String result;
 
                 if (isBuiltin(command)) {
-                    System.out.println(command + " is a shell builtin");
+                    result = command + " is a shell builtin";
                 } else {
                     String executable = findExecutable(command);
 
                     if (executable != null) {
-                        System.out.println(command + " is " + executable);
+                        result = command + " is " + executable;
                     } else {
-                        System.out.println(command + ": not found");
+                        result = command + ": not found";
                     }
+                }
+
+                result += System.lineSeparator();
+
+                if (outputFile != null) {
+                    writeToFile(outputFile, result);
+                } else {
+                    System.out.print(result);
                 }
 
                 continue;
             }
 
+            // external commands
             String executable = findExecutable(commandName);
 
             if (executable != null) {
-                Process process = new ProcessBuilder(parts)
-                        .directory(new File(currentDirectory))
-                        .inheritIO()
-                        .start();
+                ProcessBuilder pb = new ProcessBuilder(commandParts);
+                pb.directory(new File(currentDirectory));
 
+                if (outputFile != null) {
+                    pb.redirectOutput(new File(outputFile));
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                } else {
+                    pb.inheritIO();
+                }
+
+                Process process = pb.start();
                 process.waitFor();
             } else {
                 System.out.println(commandName + ": command not found");
