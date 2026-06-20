@@ -59,7 +59,15 @@ public class Main {
             if (input.startsWith("cd ")) {
                 String path = input.substring(3).trim();
 
-                File dir = new File(path);
+                File dir;
+
+                if (path.startsWith("/")) {
+                    // absolute path
+                    dir = new File(path);
+                } else {
+                    // relative path
+                    dir = new File(currentDirectory, path);
+                }
 
                 if (dir.exists() && dir.isDirectory()) {
                     currentDirectory = dir.getCanonicalPath();
