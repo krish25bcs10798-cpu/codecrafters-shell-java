@@ -29,7 +29,8 @@ public class Main {
     private static boolean isBuiltin(String command) {
         return command.equals("echo")
                 || command.equals("exit")
-                || command.equals("type");
+                || command.equals("type")
+                || command.equals("pwd");
     }
 
     public static void main(String[] args) throws Exception {
@@ -40,15 +41,24 @@ public class Main {
 
             String input = scanner.nextLine();
 
+            // exit builtin
             if (input.equals("exit")) {
                 break;
             }
 
+            // pwd builtin
+            if (input.equals("pwd")) {
+                System.out.println(System.getProperty("user.dir"));
+                continue;
+            }
+
+            // echo builtin
             if (input.startsWith("echo ")) {
                 System.out.println(input.substring(5));
                 continue;
             }
 
+            // type builtin
             if (input.startsWith("type ")) {
                 String command = input.substring(5);
 
@@ -67,17 +77,14 @@ public class Main {
                 continue;
             }
 
+            // external commands
             String[] parts = input.split(" ");
             String commandName = parts[0];
 
-            // Only used to check whether the command exists/is executable in PATH.
             String executable = findExecutable(commandName);
 
             if (executable != null) {
                 List<String> command = new ArrayList<>();
-                // Use the typed command name (not the resolved path) so argv[0]
-                // matches what the tester expects. ProcessBuilder will still
-                // resolve and run the correct binary via the OS's PATH lookup.
                 command.add(commandName);
                 command.addAll(Arrays.asList(parts).subList(1, parts.length));
 
