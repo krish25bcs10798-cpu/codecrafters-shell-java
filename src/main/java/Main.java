@@ -61,11 +61,11 @@ public class Main {
 
                 File dir;
 
-                if (path.startsWith("/")) {
-                    // absolute path
+                if (path.equals("~")) {
+                    dir = new File(System.getenv("HOME"));
+                } else if (path.startsWith("/")) {
                     dir = new File(path);
                 } else {
-                    // relative path
                     dir = new File(currentDirectory, path);
                 }
 
