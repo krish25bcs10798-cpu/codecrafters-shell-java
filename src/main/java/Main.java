@@ -67,13 +67,16 @@ public class Main {
 
             if (c == '>' && !inSingleQuote && !inDoubleQuote) {
                 if (current.length() > 0) {
-                    tokens.add(current.toString());
-                    current.setLength(0);
-                }
+                    String prefix = current.toString();
 
-                if (!tokens.isEmpty()
-                        && tokens.get(tokens.size() - 1).equals("1")) {
-                    tokens.set(tokens.size() - 1, "1>");
+                    if (prefix.equals("1") || prefix.equals("2")) {
+                        tokens.add(prefix + ">");
+                    } else {
+                        tokens.add(prefix);
+                        tokens.add(">");
+                    }
+
+                    current.setLength(0);
                 } else {
                     tokens.add(">");
                 }
@@ -118,16 +121,22 @@ public class Main {
                 continue;
             }
 
-            String outputFile = null;
-            int redirectIndex = -1;
+            String stdoutFile = null;
+            String stderrFile = null;
+
+            List<String> commandParts = new ArrayList<>();
 
             for (int i = 0; i < parts.size(); i++) {
-                if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
-                    redirectIndex = i;
-                    if (i + 1 < parts.size()) {
-                        outputFile = parts.get(i + 1);
-                    }
-                    break;
+                String token = parts.get(i);
+
+                if (token.equals(">") || token.equals("1>")) {
+                    stdoutFile = parts.get(i + 1);
+                    i++;
+                } else if (token.equals("2>")) {
+                    stderrFile = parts.get(i + 1);
+                    i++;
+                } else {
+                    commandParts.add(token);
                 }
             }
 
@@ -249,12 +258,17 @@ public class Main {
                 ProcessBuilder pb = new ProcessBuilder(commandParts);
                 pb.directory(new File(currentDirectory));
 
-                if (outputFile != null) {
-                    pb.redirectOutput(new File(outputFile));
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                } else {
-                    pb.inheritIO();
-                }
+            if (stdoutFile != null) {
+                pb.redirectOutput(new File(stdoutFile));
+            } else {
+                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+
+            if (stderrFile != null) {
+                pb.redirectError(new File(stderrFile));
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
 
                 Process process = pb.start();
                 process.waitFor();
