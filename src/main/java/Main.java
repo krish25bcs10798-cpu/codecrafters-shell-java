@@ -129,22 +129,15 @@ public class Main {
             for (int i = 0; i < parts.size(); i++) {
                 String token = parts.get(i);
 
-                if (token.equals(">") || token.equals("1>")) {
+                if ((token.equals(">") || token.equals("1>")) && i + 1 < parts.size()) {
                     stdoutFile = parts.get(i + 1);
                     i++;
-                } else if (token.equals("2>")) {
+                } else if (token.equals("2>") && i + 1 < parts.size()) {
                     stderrFile = parts.get(i + 1);
                     i++;
                 } else {
                     commandParts.add(token);
                 }
-            }
-
-            List<String> commandParts;
-            if (redirectIndex != -1) {
-                commandParts = new ArrayList<>(parts.subList(0, redirectIndex));
-            } else {
-                commandParts = new ArrayList<>(parts);
             }
 
             if (commandParts.isEmpty()) {
@@ -153,25 +146,26 @@ public class Main {
 
             String commandName = commandParts.get(0);
 
-            // exit
             if (commandName.equals("exit")) {
                 break;
             }
 
-            // pwd
             if (commandName.equals("pwd")) {
                 String result = currentDirectory + System.lineSeparator();
 
-                if (outputFile != null) {
-                    writeToFile(outputFile, result);
+                if (stdoutFile != null) {
+                    writeToFile(stdoutFile, result);
                 } else {
                     System.out.print(result);
+                }
+
+                if (stderrFile != null) {
+                    writeToFile(stderrFile, "");
                 }
 
                 continue;
             }
 
-            // cd
             if (commandName.equals("cd")) {
                 if (commandParts.size() < 2) {
                     continue;
@@ -191,13 +185,19 @@ public class Main {
                 if (dir.exists() && dir.isDirectory()) {
                     currentDirectory = dir.getCanonicalPath();
                 } else {
-                    System.out.println("cd: " + path + ": No such file or directory");
+                    String error = "cd: " + path + ": No such file or directory"
+                            + System.lineSeparator();
+
+                    if (stderrFile != null) {
+                        writeToFile(stderrFile, error);
+                    } else {
+                        System.err.print(error);
+                    }
                 }
 
                 continue;
             }
 
-            // echo
             if (commandName.equals("echo")) {
                 StringBuilder output = new StringBuilder();
 
@@ -210,16 +210,19 @@ public class Main {
 
                 output.append(System.lineSeparator());
 
-                if (outputFile != null) {
-                    writeToFile(outputFile, output.toString());
+                if (stdoutFile != null) {
+                    writeToFile(stdoutFile, output.toString());
                 } else {
                     System.out.print(output);
+                }
+
+                if (stderrFile != null) {
+                    writeToFile(stderrFile, "");
                 }
 
                 continue;
             }
 
-            // type
             if (commandName.equals("type")) {
                 if (commandParts.size() < 2) {
                     continue;
@@ -242,38 +245,48 @@ public class Main {
 
                 result += System.lineSeparator();
 
-                if (outputFile != null) {
-                    writeToFile(outputFile, result);
+                if (stdoutFile != null) {
+                    writeToFile(stdoutFile, result);
                 } else {
                     System.out.print(result);
+                }
+
+                if (stderrFile != null) {
+                    writeToFile(stderrFile, "");
                 }
 
                 continue;
             }
 
-            // external commands
             String executable = findExecutable(commandName);
 
             if (executable != null) {
                 ProcessBuilder pb = new ProcessBuilder(commandParts);
                 pb.directory(new File(currentDirectory));
 
-            if (stdoutFile != null) {
-                pb.redirectOutput(new File(stdoutFile));
-            } else {
-                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            }
+                if (stdoutFile != null) {
+                    pb.redirectOutput(new File(stdoutFile));
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
 
-            if (stderrFile != null) {
-                pb.redirectError(new File(stderrFile));
-            } else {
-                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-            }
+                if (stderrFile != null) {
+                    pb.redirectError(new File(stderrFile));
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
 
                 Process process = pb.start();
                 process.waitFor();
             } else {
-                System.out.println(commandName + ": command not found");
+                String error = commandName + ": command not found"
+                        + System.lineSeparator();
+
+                if (stderrFile != null) {
+                    writeToFile(stderrFile, error);
+                } else {
+                    System.err.print(error);
+                }
             }
         }
 
