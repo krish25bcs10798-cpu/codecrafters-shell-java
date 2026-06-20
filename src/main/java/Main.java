@@ -30,12 +30,14 @@ public class Main {
         return null;
     }
 
+    // 1. Registered "jobs" as a builtin here
     private static boolean isBuiltin(String command) {
         return command.equals("echo")
                 || command.equals("exit")
                 || command.equals("type")
                 || command.equals("pwd")
-                || command.equals("cd");
+                || command.equals("cd")
+                || command.equals("jobs"); 
     }
 
     private static List<String> parseCommand(String input) {
@@ -125,7 +127,7 @@ public class Main {
                 content,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND
-        );
+            );
     }
 
     public static void main(String[] args) throws Exception {
@@ -180,8 +182,7 @@ public class Main {
                 } else if (token.equals("2>>")
                         && i + 1 < parts.size()) {
 
-                    stderrFile = parts.get(i + 1);
-                    appendStderr = true;
+                    stderrFile = appendStderr = true;
                     i++;
 
                 } else {
@@ -197,6 +198,25 @@ public class Main {
 
             if (commandName.equals("exit")) {
                 break;
+            }
+
+            // 2. Added empty handling block for the "jobs" builtin 
+            if (commandName.equals("jobs")) {
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, "");
+                    } else {
+                        writeToFile(stdoutFile, "");
+                    }
+                }
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+                continue;
             }
 
             if (commandName.equals("pwd")) {
