@@ -45,7 +45,6 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            // backslash escaping outside single quotes
             if (c == '\\' && !inSingleQuote) {
                 if (i + 1 < input.length()) {
                     current.append(input.charAt(i + 1));
@@ -100,18 +99,15 @@ public class Main {
 
             String commandName = parts.get(0);
 
-            // exit
             if (commandName.equals("exit")) {
                 break;
             }
 
-            // pwd
             if (commandName.equals("pwd")) {
                 System.out.println(currentDirectory);
                 continue;
             }
 
-            // cd
             if (commandName.equals("cd")) {
                 if (parts.size() < 2) {
                     continue;
@@ -137,7 +133,6 @@ public class Main {
                 continue;
             }
 
-            // echo
             if (commandName.equals("echo")) {
                 for (int i = 1; i < parts.size(); i++) {
                     if (i > 1) {
@@ -149,7 +144,6 @@ public class Main {
                 continue;
             }
 
-            // type
             if (commandName.equals("type")) {
                 if (parts.size() < 2) {
                     continue;
@@ -172,14 +166,10 @@ public class Main {
                 continue;
             }
 
-            // external commands
             String executable = findExecutable(commandName);
 
             if (executable != null) {
-                List<String> processCommand = new ArrayList<>(parts);
-                processCommand.set(0, executable);
-
-                Process process = new ProcessBuilder(processCommand)
+                Process process = new ProcessBuilder(parts)
                         .directory(new File(currentDirectory))
                         .inheritIO()
                         .start();
