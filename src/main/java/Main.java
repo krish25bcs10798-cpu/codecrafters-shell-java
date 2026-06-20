@@ -1,4 +1,4 @@
-import java.io.File;
+code = """import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -199,4 +199,240 @@ public class Main {
 
             // 1. Check if the command should run in the background
             boolean isBackground = false;
-            if (commandParts.get(commandParts.size() - 1
+            if (commandParts.get(commandParts.size() - 1).equals("&")) {
+                isBackground = true;
+                commandParts.remove(commandParts.size() - 1);
+            }
+
+            if (commandParts.isEmpty()) {
+                continue;
+            }
+
+            String commandName = commandParts.get(0);
+
+            if (commandName.equals("exit")) {
+                break;
+            }
+
+            if (commandName.equals("jobs")) {
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, "");
+                    } else {
+                        writeToFile(stdoutFile, "");
+                    }
+                }
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+                continue;
+            }
+
+            if (commandName.equals("pwd")) {
+                String result = currentDirectory + System.lineSeparator();
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, result);
+                    } else {
+                        writeToFile(stdoutFile, result);
+                    }
+                } else {
+                    System.out.print(result);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+
+                continue;
+            }
+
+            if (commandName.equals("cd")) {
+                if (commandParts.size() < 2) {
+                    continue;
+                }
+
+                String path = commandParts.get(1);
+                File dir;
+
+                if (path.equals("~")) {
+                    dir = new File(System.getenv("HOME"));
+                } else if (path.startsWith("/")) {
+                    dir = new File(path);
+                } else {
+                    dir = new File(currentDirectory, path);
+                }
+
+                if (dir.exists() && dir.isDirectory()) {
+                    currentDirectory = dir.getCanonicalPath();
+                } else {
+                    String error = "cd: " + path
+                            + ": No such file or directory"
+                            + System.lineSeparator();
+
+                    if (stderrFile != null) {
+                        if (appendStderr) {
+                            appendToFile(stderrFile, error);
+                        } else {
+                            writeToFile(stderrFile, error);
+                        }
+                    } else {
+                        System.err.print(error);
+                    }
+                }
+
+                continue;
+            }
+
+            if (commandName.equals("echo")) {
+                StringBuilder output = new StringBuilder();
+
+                for (int i = 1; i < commandParts.size(); i++) {
+                    if (i > 1) {
+                        output.append(" ");
+                    }
+                    output.append(commandParts.get(i));
+                }
+
+                output.append(System.lineSeparator());
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, output.toString());
+                    } else {
+                        writeToFile(stdoutFile, output.toString());
+                    }
+                } else {
+                    System.out.print(output);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+
+                continue;
+            }
+
+            if (commandName.equals("type")) {
+                if (commandParts.size() < 2) {
+                    continue;
+                }
+
+                String command = commandParts.get(1);
+                String result;
+
+                if (isBuiltin(command)) {
+                    result = command + " is a shell builtin";
+                } else {
+                    String executable = findExecutable(command);
+
+                    if (executable != null) {
+                        result = command + " is " + executable;
+                    } else {
+                        result = command + ": not found";
+                    }
+                }
+
+                result += System.lineSeparator();
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, result);
+                    } else {
+                        writeToFile(stdoutFile, result);
+                    }
+                } else {
+                    System.out.print(result);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+
+                continue;
+            }
+
+            String executable = findExecutable(commandName);
+
+            if (executable != null) {
+                ProcessBuilder pb = new ProcessBuilder(commandParts);
+                pb.directory(new File(currentDirectory));
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        pb.redirectOutput(
+                                ProcessBuilder.Redirect.appendTo(
+                                        new File(stdoutFile)
+                                )
+                        );
+                    } else {
+                        pb.redirectOutput(new File(stdoutFile));
+                    }
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        pb.redirectError(
+                                ProcessBuilder.Redirect.appendTo(
+                                        new File(stderrFile)
+                                )
+                        );
+                    } else {
+                        pb.redirectError(new File(stderrFile));
+                    }
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                Process process = pb.start();
+                
+                // 2. Conditionally handle execution behavior
+                if (isBackground) {
+                    System.out.println("[" + nextJobNumber++ + "] " + process.pid());
+                } else {
+                    process.waitFor();
+                }
+
+            } else {
+                String error = commandName
+                        + ": command not found"
+                        + System.lineSeparator();
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, error);
+                    } else {
+                        writeToFile(stderrFile, error);
+                    }
+                } else {
+                    System.err.print(error);
+                }
+            }
+        }
+
+        scanner.close();
+    }
+}"""
+
+open_braces = code.count('{')
+close_braces = code.count('}')
+print(f"Open: {open_braces}, Close: {close_braces}")
