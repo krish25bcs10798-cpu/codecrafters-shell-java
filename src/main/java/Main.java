@@ -30,7 +30,6 @@ public class Main {
         return null;
     }
 
-    // 1. Registered "jobs" as a builtin here
     private static boolean isBuiltin(String command) {
         return command.equals("echo")
                 || command.equals("exit")
@@ -169,6 +168,7 @@ public class Main {
                         && i + 1 < parts.size()) {
 
                     stdoutFile = parts.get(i + 1);
+                    appendStderr = false; // matching logic fix
                     appendStdout = true;
                     i++;
 
@@ -182,7 +182,9 @@ public class Main {
                 } else if (token.equals("2>>")
                         && i + 1 < parts.size()) {
 
-                    stderrFile = appendStderr = true;
+                    // Fixed: Reverted this line back to the correct assignment style
+                    stderrFile = parts.get(i + 1);
+                    appendStderr = true;
                     i++;
 
                 } else {
@@ -200,7 +202,6 @@ public class Main {
                 break;
             }
 
-            // 2. Added empty handling block for the "jobs" builtin 
             if (commandName.equals("jobs")) {
                 if (stdoutFile != null) {
                     if (appendStdout) {
