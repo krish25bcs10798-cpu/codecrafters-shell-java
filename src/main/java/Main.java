@@ -323,4 +323,84 @@ public class Main {
                     result = command + " is a shell builtin";
                 } else {
                     String exePath = findExecutable(command);
-                    if (exePath != null)
+                    if (exePath != null) {
+                        result = command + " is " + exePath;
+                    } else {
+                        result = command + ": not found";
+                    }
+                }
+
+                result += System.lineSeparator();
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        appendToFile(stdoutFile, result);
+                    } else {
+                        writeToFile(stdoutFile, result);
+                    }
+                } else {
+                    System.out.print(result);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, "");
+                    } else {
+                        writeToFile(stderrFile, "");
+                    }
+                }
+                continue;
+            }
+
+            String executable = findExecutable(commandName);
+
+            if (executable != null) {
+                commandParts.set(0, executable);
+                ProcessBuilder pb = new ProcessBuilder(commandParts);
+                pb.directory(new File(currentDirectory));
+
+                if (stdoutFile != null) {
+                    if (appendStdout) {
+                        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
+                    } else {
+                        pb.redirectOutput(new File(stdoutFile));
+                    }
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(stderrFile)));
+                    } else {
+                        pb.redirectError(new File(stderrFile));
+                    }
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                Process process = pb.start();
+                
+                if (isBackground) {
+                    System.out.println("[" + nextJobNumber++ + "] " + process.pid());
+                    System.out.flush(); 
+                } else {
+                    process.waitFor();
+                }
+
+            } else {
+                String error = commandName + ": command not found" + System.lineSeparator();
+                if (stderrFile != null) {
+                    if (appendStderr) {
+                        appendToFile(stderrFile, error);
+                    } else {
+                        writeToFile(stderrFile, error);
+                    }
+                } else {
+                    System.err.print(error);
+                }
+            }
+        }
+        scanner.close();
+    }
+}
