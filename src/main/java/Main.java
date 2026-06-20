@@ -45,7 +45,7 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            // Backslash escaping outside single quotes
+            // backslash escaping outside single quotes
             if (c == '\\' && !inSingleQuote) {
                 if (i + 1 < input.length()) {
                     current.append(input.charAt(i + 1));
@@ -176,7 +176,10 @@ public class Main {
             String executable = findExecutable(commandName);
 
             if (executable != null) {
-                Process process = new ProcessBuilder(parts)
+                List<String> processCommand = new ArrayList<>(parts);
+                processCommand.set(0, executable);
+
+                Process process = new ProcessBuilder(processCommand)
                         .directory(new File(currentDirectory))
                         .inheritIO()
                         .start();
