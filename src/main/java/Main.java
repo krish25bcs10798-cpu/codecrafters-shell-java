@@ -1,6 +1,5 @@
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Scanner;
 
@@ -32,6 +31,43 @@ public class Main {
                 || command.equals("type");
     }
 
+    private static List<String> parseCommand(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        boolean escaped = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (escaped) {
+                current.append(c);
+                escaped = false;
+                continue;
+            }
+
+            if (c == '\\') {
+                escaped = true;
+                continue;
+            }
+
+            if (Character.isWhitespace(c)) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
+            }
+        }
+
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
+
+        return tokens;
+    }
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -40,17 +76,35 @@ public class Main {
 
             String input = scanner.nextLine();
 
-            if (input.equals("exit")) {
-                break;
-            }
+            List<String> parts = parseCommand(input);
 
-            if (input.startsWith("echo ")) {
-                System.out.println(input.substring(5));
+            if (parts.isEmpty()) {
                 continue;
             }
 
-            if (input.startsWith("type ")) {
-                String command = input.substring(5);
+            String commandName = parts.get(0);
+
+            if (commandName.equals("exit")) {
+                break;
+            }
+
+            if (commandName.equals("echo")) {
+                for (int i = 1; i < parts.size(); i++) {
+                    if (i > 1) {
+                        System.out.print(" ");
+                    }
+                    System.out.print(parts.get(i));
+                }
+                System.out.println();
+                continue;
+            }
+
+            if (commandName.equals("type")) {
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String command = parts.get(1);
 
                 if (isBuiltin(command)) {
                     System.out.println(command + " is a shell builtin");
@@ -67,17 +121,10 @@ public class Main {
                 continue;
             }
 
-            String[] parts = input.split(" ");
-            String commandName = parts[0];
-
             String executable = findExecutable(commandName);
 
             if (executable != null) {
-                List<String> command = new ArrayList<>();
-                command.add(commandName);
-                command.addAll(Arrays.asList(parts).subList(1, parts.length));
-
-                Process process = new ProcessBuilder(command)
+                Process process = new ProcessBuilder(parts)
                         .inheritIO()
                         .start();
 
