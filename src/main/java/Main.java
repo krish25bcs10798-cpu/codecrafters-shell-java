@@ -1,6 +1,5 @@
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Scanner;
 
@@ -36,6 +35,34 @@ public class Main {
                 || command.equals("cd");
     }
 
+    private static List<String> parseCommand(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        boolean inSingleQuote = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (c == '\'') {
+                inSingleQuote = !inSingleQuote;
+            } else if (Character.isWhitespace(c) && !inSingleQuote) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
+            }
+        }
+
+        if (current.length() > 0) {
+            tokens.add(current.toString());
+        }
+
+        return tokens;
+    }
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -44,20 +71,32 @@ public class Main {
 
             String input = scanner.nextLine();
 
+            List<String> parts = parseCommand(input);
+
+            if (parts.isEmpty()) {
+                continue;
+            }
+
+            String commandName = parts.get(0);
+
             // exit
-            if (input.equals("exit")) {
+            if (commandName.equals("exit")) {
                 break;
             }
 
             // pwd
-            if (input.equals("pwd")) {
+            if (commandName.equals("pwd")) {
                 System.out.println(currentDirectory);
                 continue;
             }
 
             // cd
-            if (input.startsWith("cd ")) {
-                String path = input.substring(3).trim();
+            if (commandName.equals("cd")) {
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String path = parts.get(1);
 
                 File dir;
 
@@ -79,14 +118,24 @@ public class Main {
             }
 
             // echo
-            if (input.startsWith("echo ")) {
-                System.out.println(input.substring(5));
+            if (commandName.equals("echo")) {
+                for (int i = 1; i < parts.size(); i++) {
+                    if (i > 1) {
+                        System.out.print(" ");
+                    }
+                    System.out.print(parts.get(i));
+                }
+                System.out.println();
                 continue;
             }
 
             // type
-            if (input.startsWith("type ")) {
-                String command = input.substring(5);
+            if (commandName.equals("type")) {
+                if (parts.size() < 2) {
+                    continue;
+                }
+
+                String command = parts.get(1);
 
                 if (isBuiltin(command)) {
                     System.out.println(command + " is a shell builtin");
@@ -104,17 +153,10 @@ public class Main {
             }
 
             // external commands
-            String[] parts = input.split(" ");
-            String commandName = parts[0];
-
             String executable = findExecutable(commandName);
 
             if (executable != null) {
-                List<String> command = new ArrayList<>();
-                command.add(commandName);
-                command.addAll(Arrays.asList(parts).subList(1, parts.length));
-
-                Process process = new ProcessBuilder(command)
+                Process process = new ProcessBuilder(parts)
                         .directory(new File(currentDirectory))
                         .inheritIO()
                         .start();
