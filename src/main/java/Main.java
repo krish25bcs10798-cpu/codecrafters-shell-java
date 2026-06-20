@@ -6,6 +6,8 @@ import java.util.Scanner;
 
 public class Main {
 
+    private static String currentDirectory = System.getProperty("user.dir");
+
     private static String findExecutable(String command) {
         String pathEnv = System.getenv("PATH");
 
@@ -30,7 +32,8 @@ public class Main {
         return command.equals("echo")
                 || command.equals("exit")
                 || command.equals("type")
-                || command.equals("pwd");
+                || command.equals("pwd")
+                || command.equals("cd");
     }
 
     public static void main(String[] args) throws Exception {
@@ -41,24 +44,39 @@ public class Main {
 
             String input = scanner.nextLine();
 
-            // exit builtin
+            // exit
             if (input.equals("exit")) {
                 break;
             }
 
-            // pwd builtin
+            // pwd
             if (input.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDirectory);
                 continue;
             }
 
-            // echo builtin
+            // cd
+            if (input.startsWith("cd ")) {
+                String path = input.substring(3).trim();
+
+                File dir = new File(path);
+
+                if (dir.exists() && dir.isDirectory()) {
+                    currentDirectory = dir.getCanonicalPath();
+                } else {
+                    System.out.println("cd: " + path + ": No such file or directory");
+                }
+
+                continue;
+            }
+
+            // echo
             if (input.startsWith("echo ")) {
                 System.out.println(input.substring(5));
                 continue;
             }
 
-            // type builtin
+            // type
             if (input.startsWith("type ")) {
                 String command = input.substring(5);
 
@@ -89,6 +107,7 @@ public class Main {
                 command.addAll(Arrays.asList(parts).subList(1, parts.length));
 
                 Process process = new ProcessBuilder(command)
+                        .directory(new File(currentDirectory))
                         .inheritIO()
                         .start();
 
