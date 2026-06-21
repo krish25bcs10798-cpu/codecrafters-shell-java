@@ -197,10 +197,6 @@ public class Main {
             );
     }
 
-    /**
-     * Executes a single command string array with explicit I/O bindings.
-     * This decouples logic, allowing built-ins to seamlessly inherit pipe streams.
-     */
     private static void executeSingleCommand(List<String> commandParts, InputStream in, OutputStream out, boolean isBackground) throws Exception {
         String commandName = commandParts.get(0);
         PrintStream writer = new PrintStream(out, true);
@@ -283,7 +279,6 @@ public class Main {
             return;
         }
 
-        // Handle External Execution Boundaries
         String executable = findExecutable(commandName);
         if (executable != null) {
             ProcessBuilder pb = new ProcessBuilder(commandParts);
@@ -304,7 +299,6 @@ public class Main {
 
             Process process = pb.start();
 
-            // Pump input explicitly if redirected from upstream memory pipe elements
             if (in != System.in) {
                 try (OutputStream os = process.getOutputStream()) {
                     byte[] buffer = new byte;
@@ -315,7 +309,6 @@ public class Main {
                 } catch (Exception ignored) {}
             }
 
-            // Capture streaming execution layout into output stream variables
             if (out != System.out) {
                 try (InputStream is = process.getInputStream()) {
                     byte[] buffer = new byte;
@@ -417,7 +410,6 @@ public class Main {
                 continue;
             }
 
-            // Capture Pipeline Configurations Safely
             int pipeIndex = commandParts.indexOf("|");
             if (pipeIndex != -1) {
                 List<String> firstCommand = new ArrayList<>(commandParts.subList(0, pipeIndex));
@@ -426,17 +418,19 @@ public class Main {
                 if (!firstCommand.isEmpty() && !secondCommand.isEmpty()) {
                     java.io.ByteArrayOutputStream pipeOut = new java.io.ByteArrayOutputStream();
                     
-                    // Run step 1: output goes to pipe memory buffer
                     executeSingleCommand(firstCommand, System.in, pipeOut, false);
                     
-                    // Run step 2: input parsed from step 1 memory output buffer
                     java.io.ByteArrayInputStream pipeIn = new java.io.ByteArrayInputStream(pipeOut.toByteArray());
                     
                     if (stdoutFile != null) {
-                        try (OutputStream fileOut = Files.newOutputStream(Path.of(stdoutFile), 
-                                appendStdout ? new java.nio.file.OpenOption[]{StandardOpenOption.CREATE, StandardOpenOption.APPEND} 
-                                             : new java.nio.file.OpenOption[]{StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING})) {
-                            executeSingleCommand(secondCommand, pipeIn, fileOut, false);
+                        OutputStream fileOut;
+                        if (appendStdout) {
+                            fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                        } else {
+                            fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                        }
+                        try (OutputStream os = fileOut) {
+                            executeSingleCommand(secondCommand, pipeIn, os, false);
                         }
                     } else {
                         executeSingleCommand(secondCommand, pipeIn, System.out, false);
@@ -445,12 +439,15 @@ public class Main {
                 }
             }
 
-            // Standard Single Command Execution
             if (stdoutFile != null) {
-                try (OutputStream fileOut = Files.newOutputStream(Path.of(stdoutFile), 
-                        appendStdout ? new java.nio.file.OpenOption[]{StandardOpenOption.CREATE, StandardOpenOption.APPEND} 
-                                     : new java.nio.file.OpenOption[]{StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING})) {
-                    executeSingleCommand(commandParts, System.in, fileOut, isBackground);
+                OutputStream fileOut;
+                if (appendStdout) {
+                    fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                } else {
+                    fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                }
+                try (OutputStream os = fileOut) {
+                    executeSingleCommand(commandParts, System.in, os, isBackground);
                 }
             } else {
                 executeSingleCommand(commandParts, System.in, System.out, isBackground);
