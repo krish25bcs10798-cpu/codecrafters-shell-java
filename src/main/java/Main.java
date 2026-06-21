@@ -9,8 +9,6 @@ import java.util.Scanner;
 public class Main {
 
     private static String currentDirectory = System.getProperty("user.dir");
-    // Track job numbers sequentially starting from 1
-    private static int nextJobNumber = 1;
 
     // Data structure to keep track of running background jobs
     static class BackgroundJob {
@@ -498,7 +496,18 @@ public class Main {
                     }
                     String baseCommand = cmdBuilder.toString();
 
-                    int jobId = nextJobNumber++;
+                    // Dynamically calculate the job index
+                    int jobId = 1;
+                    if (!activeJobs.isEmpty()) {
+                        int maxJob = 0;
+                        for (BackgroundJob job : activeJobs) {
+                            if (job.jobNumber > maxJob) {
+                                maxJob = job.jobNumber;
+                            }
+                        }
+                        jobId = maxJob + 1;
+                    }
+
                     System.out.println("[" + jobId + "] " + process.pid());
                     System.out.flush(); 
 
