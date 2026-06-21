@@ -433,7 +433,9 @@ public class Main {
                 ProcessBuilder pb = new ProcessBuilder(commandParts);
                 pb.directory(new File(currentDirectory));
                 pb.redirectInput(isFirst ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
-                pb.redirectOutput(isLast ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
+
+                boolean lastGoesToRealStdout = isLast && (out == System.out);
+                pb.redirectOutput(lastGoesToRealStdout ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
 
                 if (errOut == System.err) {
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
@@ -475,9 +477,10 @@ public class Main {
                     threads.add(feeder);
                 }
 
-                if (!isLast) {
+                if (!lastGoesToRealStdout) {
                     final OutputStream fout = out;
                     final Process fproc = process;
+                    final boolean closeAfter = !isLast;
                     Thread drainer = Thread.startVirtualThread(() -> {
                         try (InputStream is = fproc.getInputStream()) {
                             byte[] buffer = new byte[8192];
@@ -488,7 +491,9 @@ public class Main {
                             }
                         } catch (Exception ignored) {
                         } finally {
-                            try { fout.close(); } catch (Exception ignored) {}
+                            if (closeAfter) {
+                                try { fout.close(); } catch (Exception ignored) {}
+                            }
                         }
                     });
                     threads.add(drainer);
