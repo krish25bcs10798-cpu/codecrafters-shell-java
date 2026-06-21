@@ -12,13 +12,12 @@ public class Main {
 
     private static String currentDirectory = System.getProperty("user.dir");
 
-    // Data structure to keep track of running background jobs
     static class BackgroundJob {
         int jobNumber;
         long pid;
-        String command; // Base command without trailing " &"
+        String command; 
         String status;
-        Process process; // Keep track of the process instance to check liveness
+        Process process;
 
         BackgroundJob(int jobNumber, long pid, String command, String status, Process process) {
             this.jobNumber = jobNumber;
@@ -33,7 +32,6 @@ public class Main {
 
     private static void performAutomaticReaping() {
         boolean anyChanged = false;
-        // Step 1: Poll live jobs to see if they've transitioned to exited
         for (BackgroundJob job : activeJobs) {
             if (job.status.equals("Running") && !job.process.isAlive()) {
                 job.status = "Done";
@@ -41,18 +39,14 @@ public class Main {
             }
         }
 
-        // If no jobs completed, we have nothing to print before the prompt
         if (!anyChanged) {
             return;
         }
 
         int totalJobs = activeJobs.size();
-
-        // Step 2: Render out only the jobs that just finished
         for (int i = 0; i < totalJobs; i++) {
             BackgroundJob job = activeJobs.get(i);
             if (job.status.equals("Done")) {
-                // Determine the appropriate marker (+ , - , or space) based on current snapshot
                 char marker = ' ';
                 if (i == totalJobs - 1) {
                     marker = '+';
@@ -60,20 +54,15 @@ public class Main {
                     marker = '-';
                 }
 
-                // Padding the status field to 24 characters wide total
                 String formattedStatus = String.format("%-24s", job.status);
-
                 System.out.print("[" + job.jobNumber + "]" + marker + "  " 
                         + formattedStatus + job.command + System.lineSeparator());
             }
         }
-
-        // Step 3: Evict completed jobs from table so subsequent snapshots omit them
         activeJobs.removeIf(job -> job.status.equals("Done"));
     }
 
     private static String findExecutable(String command) {
-        // Handle absolute or relative paths directly
         if (command.startsWith("/") || command.contains("/")) {
             File file = command.startsWith("/") ? new File(command) : new File(currentDirectory, command);
             if (file.exists() && file.isFile() && file.canExecute()) {
@@ -94,7 +83,6 @@ public class Main {
                 return file.getAbsolutePath();
             }
         }
-
         return null;
     }
 
@@ -135,7 +123,6 @@ public class Main {
                 continue;
             }
 
-            // Treat '&' as a distinct token even if there's no space around it
             if (c == '&' && !inSingleQuote && !inDoubleQuote) {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
@@ -145,7 +132,6 @@ public class Main {
                 continue;
             }
 
-            // Treat '|' as a distinct token even if there's no space around it
             if (c == '|' && !inSingleQuote && !inDoubleQuote) {
                 if (current.length() > 0) {
                     tokens.add(current.toString());
@@ -212,7 +198,6 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
-            // Check for completed background jobs dynamically right before rendering the prompt
             performAutomaticReaping();
 
             System.out.print("$ ");
@@ -265,7 +250,6 @@ public class Main {
                 continue;
             }
 
-            // Check if the command should run in the background
             boolean isBackground = false;
             if (commandParts.get(commandParts.size() - 1).equals("&")) {
                 isBackground = true;
@@ -276,7 +260,7 @@ public class Main {
                 continue;
             }
 
-            // Check for pipeline setup containing a pipe "|"
+            // Pipeline handler logic block
             int pipeIndex = commandParts.indexOf("|");
             if (pipeIndex != -1) {
                 List<String> firstCommandParts = new ArrayList<>(commandParts.subList(0, pipeIndex));
@@ -296,7 +280,6 @@ public class Main {
                         pb2.directory(new File(currentDirectory));
                         pb2.redirectInput(ProcessBuilder.Redirect.PIPE);
                         
-                        // Handle output redirection for the second command in a pipeline if specified
                         if (stdoutFile != null) {
                             if (appendStdout) {
                                 pb2.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
@@ -308,21 +291,21 @@ public class Main {
                         }
                         pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
 
-                        Process p1 = pb1.start();
-                        Process p2 = pb2.start();
+                        final Process p1 = pb1.start();
+                        final Process p2 = pb2.start();
 
-                        // Asynchronously forward output of process 1 into input of process 2 
-                        // to ensure streaming commands like `tail -f` don't cause blocking deadlocks.
-                        Thread copyThread = new Thread(() -> {
-                            try (InputStream in = p1.getInputStream(); 
-                                 OutputStream out = p2.getOutputStream()) {
-                                byte[] buffer = new byte;
-                                int bytesRead;
-                                while ((bytesRead = in.read(buffer)) != -1) {
-                                    out.write(buffer, 0, bytesRead);
-                                    out.flush();
-                                }
-                            } catch (Exception ignored) {
+                        Thread copyThread = new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try (InputStream in = p1.getInputStream(); 
+                                     OutputStream out = p2.getOutputStream()) {
+                                    byte[] buffer = new byte;
+                                    int bytesRead;
+                                    while ((bytesRead = in.read(buffer)) != -1) {
+                                        out.write(buffer, 0, bytesRead);
+                                        out.flush();
+                                    }
+                                } catch (Exception ignored) {}
                             }
                         });
                         copyThread.start();
@@ -343,7 +326,6 @@ public class Main {
             }
 
             if (commandName.equals("jobs")) {
-                // Step 1: Poll live jobs to see if they've transitioned to exited
                 for (BackgroundJob job : activeJobs) {
                     if (job.status.equals("Running") && !job.process.isAlive()) {
                         job.status = "Done";
@@ -353,11 +335,8 @@ public class Main {
                 StringBuilder jobsOutput = new StringBuilder();
                 int totalJobs = activeJobs.size();
 
-                // Step 2: Render out current snapshot of the background jobs list
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = activeJobs.get(i);
-                    
-                    // Determine the appropriate marker (+ , - , or space)
                     char marker = ' ';
                     if (i == totalJobs - 1) {
                         marker = '+';
@@ -365,10 +344,7 @@ public class Main {
                         marker = '-';
                     }
 
-                    // Padding the status field to 24 characters wide total
                     String formattedStatus = String.format("%-24s", job.status);
-                    
-                    // Append " &" only if the job status is still "Running"
                     String displayCommand = job.command;
                     if (job.status.equals("Running")) {
                         displayCommand += " &";
@@ -381,9 +357,7 @@ public class Main {
                               .append(System.lineSeparator());
                 }
 
-                // Step 3: Evict "Done" jobs from table so subsequent calls omit them
                 activeJobs.removeIf(job -> job.status.equals("Done"));
-
                 String result = jobsOutput.toString();
 
                 if (stdoutFile != null) {
@@ -560,7 +534,6 @@ public class Main {
                 Process process = pb.start();
                 
                 if (isBackground) {
-                    // Reconstruct the clean base command string without a trailing space and ampersand
                     StringBuilder cmdBuilder = new StringBuilder();
                     for (int i = 0; i < commandParts.size(); i++) {
                         if (i > 0) cmdBuilder.append(" ");
@@ -568,7 +541,6 @@ public class Main {
                     }
                     String baseCommand = cmdBuilder.toString();
 
-                    // Dynamically calculate the job index
                     int jobId = 1;
                     if (!activeJobs.isEmpty()) {
                         int maxJob = 0;
@@ -583,7 +555,6 @@ public class Main {
                     System.out.println("[" + jobId + "] " + process.pid());
                     System.out.flush(); 
 
-                    // Track the background job, passing the active process reference
                     activeJobs.add(new BackgroundJob(jobId, process.pid(), baseCommand, "Running", process));
                 } else {
                     process.waitFor();
