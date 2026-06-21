@@ -12,6 +12,23 @@ public class Main {
     // Track job numbers sequentially starting from 1
     private static int nextJobNumber = 1;
 
+    // Data structure to keep track of running background jobs
+    static class BackgroundJob {
+        int jobNumber;
+        long pid;
+        String command;
+        String status;
+
+        BackgroundJob(int jobNumber, long pid, String command, String status) {
+            this.jobNumber = jobNumber;
+            this.pid = pid;
+            this.command = command;
+            this.status = status;
+        }
+    }
+
+    private static List<BackgroundJob> activeJobs = new ArrayList<>();
+
     private static String findExecutable(String command) {
         // Handle absolute or relative paths directly
         if (command.startsWith("/") || command.contains("/")) {
@@ -210,13 +227,28 @@ public class Main {
             }
 
             if (commandName.equals("jobs")) {
+                StringBuilder jobsOutput = new StringBuilder();
+                for (BackgroundJob job : activeJobs) {
+                    // Padding the status field to 24 characters wide total
+                    String formattedStatus = String.format("%-24s", job.status);
+                    jobsOutput.append("[").append(job.jobNumber).append("]+  ")
+                              .append(formattedStatus)
+                              .append(job.command)
+                              .append(System.lineSeparator());
+                }
+
+                String result = jobsOutput.toString();
+
                 if (stdoutFile != null) {
                     if (appendStdout) {
-                        appendToFile(stdoutFile, "");
+                        appendToFile(stdoutFile, result);
                     } else {
-                        writeToFile(stdoutFile, "");
+                        writeToFile(stdoutFile, result);
                     }
+                } else {
+                    System.out.print(result);
                 }
+
                 if (stderrFile != null) {
                     if (appendStderr) {
                         appendToFile(stderrFile, "");
@@ -381,8 +413,21 @@ public class Main {
                 Process process = pb.start();
                 
                 if (isBackground) {
-                    System.out.println("[" + nextJobNumber++ + "] " + process.pid());
+                    // Reconstruct the clean command string with a trailing space and ampersand
+                    StringBuilder cmdBuilder = new StringBuilder();
+                    for (int i = 0; i < commandParts.size(); i++) {
+                        if (i > 0) cmdBuilder.append(" ");
+                        cmdBuilder.append(commandParts.get(i));
+                    }
+                    cmdBuilder.append(" &");
+                    String jobCommand = cmdBuilder.toString();
+
+                    int jobId = nextJobNumber++;
+                    System.out.println("[" + jobId + "] " + process.pid());
                     System.out.flush(); 
+
+                    // Track the background job
+                    activeJobs.add(new BackgroundJob(jobId, process.pid(), jobCommand, "Running"));
                 } else {
                     process.waitFor();
                 }
