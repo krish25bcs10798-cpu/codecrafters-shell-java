@@ -1,6 +1,4 @@
 import java.io.File;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -260,7 +258,7 @@ public class Main {
                 continue;
             }
 
-            // Pipeline handler logic block
+            // Pipeline Execution Block
             int pipeIndex = commandParts.indexOf("|");
             if (pipeIndex != -1) {
                 List<String> firstCommandParts = new ArrayList<>(commandParts.subList(0, pipeIndex));
@@ -273,12 +271,11 @@ public class Main {
                     if (exec1 != null && exec2 != null) {
                         ProcessBuilder pb1 = new ProcessBuilder(firstCommandParts);
                         pb1.directory(new File(currentDirectory));
-                        pb1.redirectOutput(ProcessBuilder.Redirect.PIPE);
                         pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
 
                         ProcessBuilder pb2 = new ProcessBuilder(secondCommandParts);
                         pb2.directory(new File(currentDirectory));
-                        pb2.redirectInput(ProcessBuilder.Redirect.PIPE);
+                        pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
                         
                         if (stdoutFile != null) {
                             if (appendStdout) {
@@ -289,29 +286,16 @@ public class Main {
                         } else {
                             pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
-                        pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
 
-                        final Process p1 = pb1.start();
-                        final Process p2 = pb2.start();
+                        List<ProcessBuilder> pipelineList = new ArrayList<>();
+                        pipelineList.add(pb1);
+                        pipelineList.add(pb2);
 
-                        Thread copyThread = new Thread(new Runnable() {
-                            @Override
-                            public void run() {
-                                try (InputStream in = p1.getInputStream(); 
-                                     OutputStream out = p2.getOutputStream()) {
-                                    byte[] buffer = new byte;
-                                    int bytesRead;
-                                    while ((bytesRead = in.read(buffer)) != -1) {
-                                        out.write(buffer, 0, bytesRead);
-                                        out.flush();
-                                    }
-                                } catch (Exception ignored) {}
-                            }
-                        });
-                        copyThread.start();
-
-                        p1.waitFor();
-                        p2.waitFor();
+                        // Starts pipeline natively at OS level without thread boilerplate
+                        List<Process> pipelineProcesses = ProcessBuilder.startPipeline(pipelineList);
+                        for (Process p : pipelineProcesses) {
+                            p.waitFor();
+                        }
                     } else {
                         System.err.println("Pipeline command binary execution failed.");
                     }
