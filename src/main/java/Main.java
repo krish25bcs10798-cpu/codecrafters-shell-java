@@ -1,6 +1,8 @@
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -182,19 +184,6 @@ public class Main {
         return tokens;
     }
 
-    private static void writeToFile(String fileName, String content) throws Exception {
-        Files.writeString(Path.of(fileName), content);
-    }
-
-    private static void appendToFile(String fileName, String content) throws Exception {
-        Files.writeString(
-                Path.of(fileName),
-                content,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND
-            );
-    }
-
     private static OutputStream createOutputStream(String fileName, boolean append) throws Exception {
         if (append) {
             return Files.newOutputStream(Path.of(fileName), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -305,22 +294,28 @@ public class Main {
 
             Process process = pb.start();
 
+            // Thread off input pumping to prevent main thread starvation
             if (in != System.in) {
-                try (OutputStream os = process.getOutputStream()) {
-                    byte[] buffer = new byte[1024];
-                    int len;
-                    while ((len = in.read(buffer)) != -1) {
-                        os.write(buffer, 0, len);
-                    }
-                } catch (Exception ignored) {}
+                Thread.startVirtualThread(() -> {
+                    try (OutputStream os = process.getOutputStream()) {
+                        byte[] buffer = new byte[8192];
+                        int len;
+                        while ((len = in.read(buffer)) != -1) {
+                            os.write(buffer, 0, len);
+                            os.flush();
+                        }
+                    } catch (Exception ignored) {}
+                });
             }
 
+            // Thread off output pumping to prevent main thread starvation
             if (out != System.out) {
                 try (InputStream is = process.getInputStream()) {
-                    byte[] buffer = new byte[1024];
+                    byte[] buffer = new byte[8192];
                     int len;
                     while ((len = is.read(buffer)) != -1) {
                         out.write(buffer, 0, len);
+                        out.flush();
                     }
                 } catch (Exception ignored) {}
             }
@@ -347,6 +342,120 @@ public class Main {
             }
         } else {
             System.err.print(commandName + ": command not found" + System.lineSeparator());
+        }
+    }
+
+    /**
+     * Executes a full pipeline of N stages (built-ins and/or external commands mixed freely).
+     * Each stage's stdout is connected to the next stage's stdin via an in-memory pipe.
+     * The first stage reads from System.in, the last stage writes to finalOut.
+     * Built-in stages run on a virtual thread within this JVM process; external stages
+     * are spawned as OS processes. All stages run concurrently so data flows through
+     * the pipeline without deadlocking on buffer limits.
+     */
+    private static void executePipeline(List<List<String>> stages, OutputStream finalOut) throws Exception {
+        int n = stages.size();
+        InputStream[] stageIn = new InputStream[n];
+        OutputStream[] stageOut = new OutputStream[n];
+
+        stageIn[0] = System.in;
+        stageOut[n - 1] = finalOut;
+
+        // Create connected pipes between consecutive stages.
+        for (int i = 0; i < n - 1; i++) {
+            PipedOutputStream pos = new PipedOutputStream();
+            PipedInputStream pis = new PipedInputStream(pos, 8192);
+            stageOut[i] = pos;
+            stageIn[i + 1] = pis;
+        }
+
+        List<Thread> threads = new ArrayList<>();
+        List<Process> externalProcesses = new ArrayList<>();
+
+        for (int i = 0; i < n; i++) {
+            List<String> commandParts = stages.get(i);
+            String commandName = commandParts.get(0);
+            InputStream in = stageIn[i];
+            OutputStream out = stageOut[i];
+            boolean isLast = (i == n - 1);
+            boolean isFirst = (i == 0);
+
+            if (isBuiltin(commandName)) {
+                final InputStream fin = in;
+                final OutputStream fout = out;
+                final boolean closeOutAfter = !isLast;
+                Thread t = Thread.startVirtualThread(() -> {
+                    try {
+                        executeSingleCommand(commandParts, fin, fout, false);
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (closeOutAfter) {
+                            try { fout.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                });
+                threads.add(t);
+            } else {
+                String executable = findExecutable(commandName);
+                if (executable == null) {
+                    System.err.print(commandName + ": command not found" + System.lineSeparator());
+                    if (!isLast) {
+                        try { out.close(); } catch (Exception ignored) {}
+                    }
+                    continue;
+                }
+
+                ProcessBuilder pb = new ProcessBuilder(commandParts);
+                pb.directory(new File(currentDirectory));
+                pb.redirectInput(isFirst ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
+                pb.redirectOutput(isLast ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                Process process = pb.start();
+                externalProcesses.add(process);
+
+                if (!isFirst) {
+                    final InputStream fin = in;
+                    final Process fproc = process;
+                    Thread feeder = Thread.startVirtualThread(() -> {
+                        try (OutputStream os = fproc.getOutputStream()) {
+                            byte[] buffer = new byte[8192];
+                            int len;
+                            while ((len = fin.read(buffer)) != -1) {
+                                os.write(buffer, 0, len);
+                                os.flush();
+                            }
+                        } catch (Exception ignored) {}
+                    });
+                    threads.add(feeder);
+                }
+
+                if (!isLast) {
+                    final OutputStream fout = out;
+                    final Process fproc = process;
+                    Thread drainer = Thread.startVirtualThread(() -> {
+                        try (InputStream is = fproc.getInputStream()) {
+                            byte[] buffer = new byte[8192];
+                            int len;
+                            while ((len = is.read(buffer)) != -1) {
+                                fout.write(buffer, 0, len);
+                                fout.flush();
+                            }
+                        } catch (Exception ignored) {
+                        } finally {
+                            try { fout.close(); } catch (Exception ignored) {}
+                        }
+                    });
+                    threads.add(drainer);
+                }
+            }
+        }
+
+        for (Process p : externalProcesses) {
+            p.waitFor();
+        }
+        for (Thread t : threads) {
+            t.join();
         }
     }
 
@@ -416,24 +525,35 @@ public class Main {
                 continue;
             }
 
-            int pipeIndex = commandParts.indexOf("|");
-            if (pipeIndex != -1) {
-                List<String> firstCommand = new ArrayList<>(commandParts.subList(0, pipeIndex));
-                List<String> secondCommand = new ArrayList<>(commandParts.subList(pipeIndex + 1, commandParts.size()));
+            if (commandParts.contains("|")) {
+                // Split commandParts into N pipeline stages on "|".
+                List<List<String>> stages = new ArrayList<>();
+                List<String> currentStage = new ArrayList<>();
+                for (String token : commandParts) {
+                    if (token.equals("|")) {
+                        stages.add(currentStage);
+                        currentStage = new ArrayList<>();
+                    } else {
+                        currentStage.add(token);
+                    }
+                }
+                stages.add(currentStage);
 
-                if (!firstCommand.isEmpty() && !secondCommand.isEmpty()) {
-                    java.io.ByteArrayOutputStream pipeOut = new java.io.ByteArrayOutputStream();
-                    
-                    executeSingleCommand(firstCommand, System.in, pipeOut, false);
-                    
-                    java.io.ByteArrayInputStream pipeIn = new java.io.ByteArrayInputStream(pipeOut.toByteArray());
-                    
+                boolean allNonEmpty = true;
+                for (List<String> stage : stages) {
+                    if (stage.isEmpty()) {
+                        allNonEmpty = false;
+                        break;
+                    }
+                }
+
+                if (allNonEmpty && stages.size() >= 2) {
                     if (stdoutFile != null) {
                         try (OutputStream fileOut = createOutputStream(stdoutFile, appendStdout)) {
-                            executeSingleCommand(secondCommand, pipeIn, fileOut, false);
+                            executePipeline(stages, fileOut);
                         }
                     } else {
-                        executeSingleCommand(secondCommand, pipeIn, System.out, false);
+                        executePipeline(stages, System.out);
                     }
                     continue;
                 }
