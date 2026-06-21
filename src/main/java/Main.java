@@ -31,6 +31,47 @@ public class Main {
 
     private static List<BackgroundJob> activeJobs = new ArrayList<>();
 
+    private static void performAutomaticReaping() {
+        boolean anyChanged = false;
+        // Step 1: Poll live jobs to see if they've transitioned to exited
+        for (BackgroundJob job : activeJobs) {
+            if (job.status.equals("Running") && !job.process.isAlive()) {
+                job.status = "Done";
+                anyChanged = true;
+            }
+        }
+
+        // If no jobs completed, we have nothing to print before the prompt
+        if (!anyChanged) {
+            return;
+        }
+
+        int totalJobs = activeJobs.size();
+
+        // Step 2: Render out only the jobs that just finished
+        for (int i = 0; i < totalJobs; i++) {
+            BackgroundJob job = activeJobs.get(i);
+            if (job.status.equals("Done")) {
+                // Determine the appropriate marker (+ , - , or space) based on current snapshot
+                char marker = ' ';
+                if (i == totalJobs - 1) {
+                    marker = '+';
+                } else if (i == totalJobs - 2) {
+                    marker = '-';
+                }
+
+                // Padding the status field to 24 characters wide total
+                String formattedStatus = String.format("%-24s", job.status);
+
+                System.out.print("[" + job.jobNumber + "]" + marker + "  " 
+                        + formattedStatus + job.command + System.lineSeparator());
+            }
+        }
+
+        // Step 3: Evict completed jobs from table so subsequent snapshots omit them
+        activeJobs.removeIf(job -> job.status.equals("Done"));
+    }
+
     private static String findExecutable(String command) {
         // Handle absolute or relative paths directly
         if (command.startsWith("/") || command.contains("/")) {
@@ -161,6 +202,9 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
+            // Check for completed background jobs dynamically right before rendering the prompt
+            performAutomaticReaping();
+
             System.out.print("$ ");
             System.out.flush(); 
 
