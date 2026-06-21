@@ -16,14 +16,16 @@ public class Main {
     static class BackgroundJob {
         int jobNumber;
         long pid;
-        String command;
+        String command; // Base command without trailing " &"
         String status;
+        Process process; // Keep track of the process instance to check liveness
 
-        BackgroundJob(int jobNumber, long pid, String command, String status) {
+        BackgroundJob(int jobNumber, long pid, String command, String status, Process process) {
             this.jobNumber = jobNumber;
             this.pid = pid;
             this.command = command;
             this.status = status;
+            this.process = process;
         }
     }
 
@@ -227,9 +229,17 @@ public class Main {
             }
 
             if (commandName.equals("jobs")) {
+                // Step 1: Poll live jobs to see if they've transitioned to exited
+                for (BackgroundJob job : activeJobs) {
+                    if (job.status.equals("Running") && !job.process.isAlive()) {
+                        job.status = "Done";
+                    }
+                }
+
                 StringBuilder jobsOutput = new StringBuilder();
                 int totalJobs = activeJobs.size();
 
+                // Step 2: Render out current snapshot of the background jobs list
                 for (int i = 0; i < totalJobs; i++) {
                     BackgroundJob job = activeJobs.get(i);
                     
@@ -243,12 +253,22 @@ public class Main {
 
                     // Padding the status field to 24 characters wide total
                     String formattedStatus = String.format("%-24s", job.status);
+                    
+                    // Append " &" only if the job status is still "Running"
+                    String displayCommand = job.command;
+                    if (job.status.equals("Running")) {
+                        displayCommand += " &";
+                    }
+
                     jobsOutput.append("[").append(job.jobNumber).append("]")
                               .append(marker).append("  ")
                               .append(formattedStatus)
-                              .append(job.command)
+                              .append(displayCommand)
                               .append(System.lineSeparator());
                 }
+
+                // Step 3: Evict "Done" jobs from table so subsequent calls omit them
+                activeJobs.removeIf(job -> job.status.equals("Done"));
 
                 String result = jobsOutput.toString();
 
@@ -426,21 +446,20 @@ public class Main {
                 Process process = pb.start();
                 
                 if (isBackground) {
-                    // Reconstruct the clean command string with a trailing space and ampersand
+                    // Reconstruct the clean base command string without a trailing space and ampersand
                     StringBuilder cmdBuilder = new StringBuilder();
                     for (int i = 0; i < commandParts.size(); i++) {
                         if (i > 0) cmdBuilder.append(" ");
                         cmdBuilder.append(commandParts.get(i));
                     }
-                    cmdBuilder.append(" &");
-                    String jobCommand = cmdBuilder.toString();
+                    String baseCommand = cmdBuilder.toString();
 
                     int jobId = nextJobNumber++;
                     System.out.println("[" + jobId + "] " + process.pid());
                     System.out.flush(); 
 
-                    // Track the background job
-                    activeJobs.add(new BackgroundJob(jobId, process.pid(), jobCommand, "Running"));
+                    // Track the background job, passing the active process reference
+                    activeJobs.add(new BackgroundJob(jobId, process.pid(), baseCommand, "Running", process));
                 } else {
                     process.waitFor();
                 }
