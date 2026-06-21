@@ -1,4 +1,6 @@
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -143,6 +145,16 @@ public class Main {
                 continue;
             }
 
+            // Treat '|' as a distinct token even if there's no space around it
+            if (c == '|' && !inSingleQuote && !inDoubleQuote) {
+                if (current.length() > 0) {
+                    tokens.add(current.toString());
+                    current.setLength(0);
+                }
+                tokens.add("|");
+                continue;
+            }
+
             if (c == '>' && !inSingleQuote && !inDoubleQuote) {
                 boolean append = (i + 1 < input.length() && input.charAt(i + 1) == '>');
                 if (append) {
@@ -262,6 +274,66 @@ public class Main {
 
             if (commandParts.isEmpty()) {
                 continue;
+            }
+
+            // Check for pipeline setup containing a pipe "|"
+            int pipeIndex = commandParts.indexOf("|");
+            if (pipeIndex != -1) {
+                List<String> firstCommandParts = new ArrayList<>(commandParts.subList(0, pipeIndex));
+                List<String> secondCommandParts = new ArrayList<>(commandParts.subList(pipeIndex + 1, commandParts.size()));
+
+                if (!firstCommandParts.isEmpty() && !secondCommandParts.isEmpty()) {
+                    String exec1 = findExecutable(firstCommandParts.get(0));
+                    String exec2 = findExecutable(secondCommandParts.get(0));
+
+                    if (exec1 != null && exec2 != null) {
+                        ProcessBuilder pb1 = new ProcessBuilder(firstCommandParts);
+                        pb1.directory(new File(currentDirectory));
+                        pb1.redirectOutput(ProcessBuilder.Redirect.PIPE);
+                        pb1.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                        ProcessBuilder pb2 = new ProcessBuilder(secondCommandParts);
+                        pb2.directory(new File(currentDirectory));
+                        pb2.redirectInput(ProcessBuilder.Redirect.PIPE);
+                        
+                        // Handle output redirection for the second command in a pipeline if specified
+                        if (stdoutFile != null) {
+                            if (appendStdout) {
+                                pb2.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutFile)));
+                            } else {
+                                pb2.redirectOutput(new File(stdoutFile));
+                            }
+                        } else {
+                            pb2.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        }
+                        pb2.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                        Process p1 = pb1.start();
+                        Process p2 = pb2.start();
+
+                        // Asynchronously forward output of process 1 into input of process 2 
+                        // to ensure streaming commands like `tail -f` don't cause blocking deadlocks.
+                        Thread copyThread = new Thread(() -> {
+                            try (InputStream in = p1.getInputStream(); 
+                                 OutputStream out = p2.getOutputStream()) {
+                                byte[] buffer = new byte;
+                                int bytesRead;
+                                while ((bytesRead = in.read(buffer)) != -1) {
+                                    out.write(buffer, 0, bytesRead);
+                                    out.flush();
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        });
+                        copyThread.start();
+
+                        p1.waitFor();
+                        p2.waitFor();
+                    } else {
+                        System.err.println("Pipeline command binary execution failed.");
+                    }
+                    continue;
+                }
             }
 
             String commandName = commandParts.get(0);
