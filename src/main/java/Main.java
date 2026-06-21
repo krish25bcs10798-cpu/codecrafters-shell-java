@@ -192,9 +192,10 @@ public class Main {
         }
     }
 
-    private static void executeSingleCommand(List<String> commandParts, InputStream in, OutputStream out, boolean isBackground) throws Exception {
+    private static void executeSingleCommand(List<String> commandParts, InputStream in, OutputStream out, OutputStream errOut, boolean isBackground) throws Exception {
         String commandName = commandParts.get(0);
         PrintStream writer = new PrintStream(out, true);
+        PrintStream errWriter = new PrintStream(errOut, true);
 
         if (commandName.equals("exit")) {
             System.exit(0);
@@ -244,7 +245,7 @@ public class Main {
             if (dir.exists() && dir.isDirectory()) {
                 currentDirectory = dir.getCanonicalPath();
             } else {
-                System.err.print("cd: " + path + ": No such file or directory" + System.lineSeparator());
+                errWriter.print("cd: " + path + ": No such file or directory" + System.lineSeparator());
             }
             return;
         }
@@ -290,7 +291,12 @@ public class Main {
             } else {
                 pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
             }
-            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+            if (errOut == System.err) {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.PIPE);
+            }
 
             Process process = pb.start();
 
@@ -303,6 +309,21 @@ public class Main {
                         while ((len = in.read(buffer)) != -1) {
                             os.write(buffer, 0, len);
                             os.flush();
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+
+            // Thread off stderr pumping when redirected, to prevent deadlock/blocking
+            Thread errThread = null;
+            if (errOut != System.err) {
+                errThread = Thread.startVirtualThread(() -> {
+                    try (InputStream es = process.getErrorStream()) {
+                        byte[] buffer = new byte[8192];
+                        int len;
+                        while ((len = es.read(buffer)) != -1) {
+                            errOut.write(buffer, 0, len);
+                            errOut.flush();
                         }
                     } catch (Exception ignored) {}
                 });
@@ -339,9 +360,12 @@ public class Main {
                 activeJobs.add(new BackgroundJob(jobId, process.pid(), cmdBuilder.toString(), "Running", process));
             } else {
                 process.waitFor();
+                if (errThread != null) {
+                    errThread.join();
+                }
             }
         } else {
-            System.err.print(commandName + ": command not found" + System.lineSeparator());
+            errWriter.print(commandName + ": command not found" + System.lineSeparator());
         }
     }
 
@@ -353,7 +377,7 @@ public class Main {
      * are spawned as OS processes. All stages run concurrently so data flows through
      * the pipeline without deadlocking on buffer limits.
      */
-    private static void executePipeline(List<List<String>> stages, OutputStream finalOut) throws Exception {
+    private static void executePipeline(List<List<String>> stages, OutputStream finalOut, OutputStream errOut) throws Exception {
         int n = stages.size();
         InputStream[] stageIn = new InputStream[n];
         OutputStream[] stageOut = new OutputStream[n];
@@ -386,7 +410,7 @@ public class Main {
                 final boolean closeOutAfter = !isLast;
                 Thread t = Thread.startVirtualThread(() -> {
                     try {
-                        executeSingleCommand(commandParts, fin, fout, false);
+                        executeSingleCommand(commandParts, fin, fout, errOut, false);
                     } catch (Exception ignored) {
                     } finally {
                         if (closeOutAfter) {
@@ -398,7 +422,8 @@ public class Main {
             } else {
                 String executable = findExecutable(commandName);
                 if (executable == null) {
-                    System.err.print(commandName + ": command not found" + System.lineSeparator());
+                    PrintStream errWriter = new PrintStream(errOut, true);
+                    errWriter.print(commandName + ": command not found" + System.lineSeparator());
                     if (!isLast) {
                         try { out.close(); } catch (Exception ignored) {}
                     }
@@ -409,10 +434,30 @@ public class Main {
                 pb.directory(new File(currentDirectory));
                 pb.redirectInput(isFirst ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
                 pb.redirectOutput(isLast ? ProcessBuilder.Redirect.INHERIT : ProcessBuilder.Redirect.PIPE);
-                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                if (errOut == System.err) {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.PIPE);
+                }
 
                 Process process = pb.start();
                 externalProcesses.add(process);
+
+                if (errOut != System.err) {
+                    final Process fproc = process;
+                    Thread errDrainer = Thread.startVirtualThread(() -> {
+                        try (InputStream es = fproc.getErrorStream()) {
+                            byte[] buffer = new byte[8192];
+                            int len;
+                            while ((len = es.read(buffer)) != -1) {
+                                errOut.write(buffer, 0, len);
+                                errOut.flush();
+                            }
+                        } catch (Exception ignored) {}
+                    });
+                    threads.add(errDrainer);
+                }
 
                 if (!isFirst) {
                     final InputStream fin = in;
@@ -548,23 +593,30 @@ public class Main {
                 }
 
                 if (allNonEmpty && stages.size() >= 2) {
-                    if (stdoutFile != null) {
-                        try (OutputStream fileOut = createOutputStream(stdoutFile, appendStdout)) {
-                            executePipeline(stages, fileOut);
-                        }
-                    } else {
-                        executePipeline(stages, System.out);
+                    OutputStream fileOut = (stdoutFile != null) ? createOutputStream(stdoutFile, appendStdout) : null;
+                    OutputStream fileErr = (stderrFile != null) ? createOutputStream(stderrFile, appendStderr) : null;
+                    try {
+                        executePipeline(stages, fileOut != null ? fileOut : System.out, fileErr != null ? fileErr : System.err);
+                    } finally {
+                        if (fileOut != null) fileOut.close();
+                        if (fileErr != null) fileErr.close();
                     }
                     continue;
                 }
             }
 
-            if (stdoutFile != null) {
-                try (OutputStream fileOut = createOutputStream(stdoutFile, appendStdout)) {
-                    executeSingleCommand(commandParts, System.in, fileOut, isBackground);
+            {
+                OutputStream fileOut = (stdoutFile != null) ? createOutputStream(stdoutFile, appendStdout) : null;
+                OutputStream fileErr = (stderrFile != null) ? createOutputStream(stderrFile, appendStderr) : null;
+                try {
+                    executeSingleCommand(commandParts, System.in,
+                            fileOut != null ? fileOut : System.out,
+                            fileErr != null ? fileErr : System.err,
+                            isBackground);
+                } finally {
+                    if (fileOut != null) fileOut.close();
+                    if (fileErr != null) fileErr.close();
                 }
-            } else {
-                executeSingleCommand(commandParts, System.in, System.out, isBackground);
             }
         }
         scanner.close();
