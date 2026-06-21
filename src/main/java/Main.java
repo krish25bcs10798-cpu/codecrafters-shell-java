@@ -1,7 +1,5 @@
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -197,6 +195,14 @@ public class Main {
             );
     }
 
+    private static OutputStream createOutputStream(String fileName, boolean append) throws Exception {
+        if (append) {
+            return Files.newOutputStream(Path.of(fileName), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } else {
+            return Files.newOutputStream(Path.of(fileName), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        }
+    }
+
     private static void executeSingleCommand(List<String> commandParts, InputStream in, OutputStream out, boolean isBackground) throws Exception {
         String commandName = commandParts.get(0);
         PrintStream writer = new PrintStream(out, true);
@@ -301,7 +307,7 @@ public class Main {
 
             if (in != System.in) {
                 try (OutputStream os = process.getOutputStream()) {
-                    byte[] buffer = new byte;
+                    byte[] buffer = new byte[1024];
                     int len;
                     while ((len = in.read(buffer)) != -1) {
                         os.write(buffer, 0, len);
@@ -311,7 +317,7 @@ public class Main {
 
             if (out != System.out) {
                 try (InputStream is = process.getInputStream()) {
-                    byte[] buffer = new byte;
+                    byte[] buffer = new byte[1024];
                     int len;
                     while ((len = is.read(buffer)) != -1) {
                         out.write(buffer, 0, len);
@@ -423,14 +429,8 @@ public class Main {
                     java.io.ByteArrayInputStream pipeIn = new java.io.ByteArrayInputStream(pipeOut.toByteArray());
                     
                     if (stdoutFile != null) {
-                        OutputStream fileOut;
-                        if (appendStdout) {
-                            fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-                        } else {
-                            fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-                        }
-                        try (OutputStream os = fileOut) {
-                            executeSingleCommand(secondCommand, pipeIn, os, false);
+                        try (OutputStream fileOut = createOutputStream(stdoutFile, appendStdout)) {
+                            executeSingleCommand(secondCommand, pipeIn, fileOut, false);
                         }
                     } else {
                         executeSingleCommand(secondCommand, pipeIn, System.out, false);
@@ -440,14 +440,8 @@ public class Main {
             }
 
             if (stdoutFile != null) {
-                OutputStream fileOut;
-                if (appendStdout) {
-                    fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-                } else {
-                    fileOut = Files.newOutputStream(Path.of(stdoutFile), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-                }
-                try (OutputStream os = fileOut) {
-                    executeSingleCommand(commandParts, System.in, os, isBackground);
+                try (OutputStream fileOut = createOutputStream(stdoutFile, appendStdout)) {
+                    executeSingleCommand(commandParts, System.in, fileOut, isBackground);
                 }
             } else {
                 executeSingleCommand(commandParts, System.in, System.out, isBackground);
