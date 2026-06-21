@@ -228,10 +228,23 @@ public class Main {
 
             if (commandName.equals("jobs")) {
                 StringBuilder jobsOutput = new StringBuilder();
-                for (BackgroundJob job : activeJobs) {
+                int totalJobs = activeJobs.size();
+
+                for (int i = 0; i < totalJobs; i++) {
+                    BackgroundJob job = activeJobs.get(i);
+                    
+                    // Determine the appropriate marker (+ , - , or space)
+                    char marker = ' ';
+                    if (i == totalJobs - 1) {
+                        marker = '+';
+                    } else if (i == totalJobs - 2) {
+                        marker = '-';
+                    }
+
                     // Padding the status field to 24 characters wide total
                     String formattedStatus = String.format("%-24s", job.status);
-                    jobsOutput.append("[").append(job.jobNumber).append("]+  ")
+                    jobsOutput.append("[").append(job.jobNumber).append("]")
+                              .append(marker).append("  ")
                               .append(formattedStatus)
                               .append(job.command)
                               .append(System.lineSeparator());
